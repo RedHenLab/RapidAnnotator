@@ -113,7 +113,11 @@
 			currentimage = listofpreloadedimages.shift();
 			if (currentimage == "NO_FURTHER_IMAGES")
 			{
-				$("#fileinfo").empty().append("<span style='font-weight: bold; color: red;'>No more images to annotate. Thank you!</span>");
+				var msg = "No more images to annotate. Thank you!";
+				if (window.annotationMeta && window.annotationMeta.total !== undefined && window.annotationMeta.total !== null) {
+					msg += " (" + window.annotationMeta.annotated + " of " + window.annotationMeta.total + " images annotated)";
+				}
+				$("#fileinfo").empty().append($("<span style='font-weight: bold; color: red;'></span>").text(msg));
 			} else if (/^video\t(.*?)\t(.*)/.exec(currentimage)) {
                                 var name = (/^video\t(.*?)\t(.*)/.exec(currentimage))[1];
 				$("#fileinfo").text(name);
@@ -171,10 +175,17 @@
 				});
 			});
 			$.getJSON('json_annotator.cgi?action=getimagelist&imageset=' + imageset + "&paramset=" + paramset + "&user=" + user, function (data) {
-				listofimages = data.slice();
+				var images = Array.isArray(data) ? data : (data.images || []);
+				var meta = Array.isArray(data) ? null : data;
+				if (meta && meta.status === "error") {
+					$("#fileinfo").empty().append($("<span style='font-weight: bold; color: red;'></span>").text(meta.message));
+					return;
+				}
+				window.annotationMeta = meta;
+				listofimages = images.slice();
 				if (random == "yes") {
 					listofimages = shuffle(listofimages);
-				}				
+				}
 				listofimages.push("NO_FURTHER_IMAGES");
 				preload(listofimages.shift());
 				preload(listofimages.shift());

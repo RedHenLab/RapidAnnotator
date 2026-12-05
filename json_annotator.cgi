@@ -30,16 +30,28 @@ if ($cgi->param("action") eq "getparameters") {
 }
 
 if ($cgi->param("action") eq "getimagelist") {
-	open my $fh, "annotation_results/".$cgi->param("imageset")."_".$cgi->param("paramset")."_".$cgi->param("user").".txt";
+	my $imageset = $cgi->param("imageset") || '';
+	my $paramset = $cgi->param("paramset") || '';
+	my $user     = $cgi->param("user")     || '';
 	my @annotatedfiles = ();
-	while (my $resultsline = <$fh>) {
-		chomp($resultsline);
-		my @temp = split("\t", $resultsline);
-		push(@annotatedfiles, $temp[1]);
+	my $results_path = "annotation_results/".$imageset."_".$paramset."_".$user.".txt";
+	if (open my $fh, "<", $results_path) {
+		while (my $resultsline = <$fh>) {
+			chomp($resultsline);
+			my @temp = split("\t", $resultsline);
+			push(@annotatedfiles, $temp[1]) if defined $temp[1];
+		}
+		close($fh);
 	}
 	my @jsonobject;
-	if (-e "image_files/" . $cgi->param("imageset") . '.playlist') {
-		open my $playlistfile, "image_files/" . $cgi->param("imageset") . '.playlist';
+	my $total = 0;
+	my $playlist = "image_files/" . $imageset . '.playlist';
+	my $imagedir = "image_files/" . $imageset;
+	if (-e $playlist) {
+		open my $playlistfile, "<", $playlist or do {
+			print encode_json({status => "error", message => "No images available from $imageset"});
+			exit;
+		};
 		while (my $playlistline = <$playlistfile>) {
 			$playlistline =~ s/(.*?)#.*/$1/;
 			chomp($playlistline);
@@ -78,16 +90,34 @@ if ($cgi->param("action") eq "getimagelist") {
 			my $url = RapidAnnotatorConfig::getVideoURL($filename, $starttime, $endtime);
 			my $name = $filename . "," . $starttime . "," . $endtime;
 			my $escapedname = quotemeta($name);
+			$total++;
                         unless (grep (/^$escapedname$/, @annotatedfiles)) {
                                 push(@jsonobject, 'video' . "\t" . $name . "\t" . $url . "\t" . $starttime . "\t" . $endtime);
                         }
 		}
 		close $playlistfile;
+		if ($total == 0) {
+			print encode_json({status => "error", message => "No images available from $imageset"});
+			exit;
+		}
 	} else {
-		my @files = glob( "image_files/" . $cgi->param("imageset") . '/*' );
+		if (!-d $imagedir || !-r $imagedir) {
+			print encode_json({status => "error", message => "No images available from $imageset"});
+			exit;
+		}
+		my @files = glob( $imagedir . '/*' );
+		my @imagefiles;
 		foreach my $file (@files) {
 			$file = substr($file, length("image_files/"));
 			next unless $file =~ /(jpe?g|png|gif)$/i;
+			push(@imagefiles, $file);
+		}
+		$total = scalar(@imagefiles);
+		if ($total == 0) {
+			print encode_json({status => "error", message => "No images available from $imageset"});
+			exit;
+		}
+		foreach my $file (@imagefiles) {
 			my $escapedfile = quotemeta($file);
 			unless (grep (/^$escapedfile$/, @annotatedfiles)) {
 				push(@jsonobject, $file);
@@ -95,7 +125,9 @@ if ($cgi->param("action") eq "getimagelist") {
 #		else {print "SKIPPED: $file\n";};
 		}
 	}
-	print encode_json(\@jsonobject);
+	my $annotated = $total - scalar(@jsonobject);
+	$annotated = 0 if $annotated < 0;
+	print encode_json({status => "ok", images => \@jsonobject, total => $total, annotated => $annotated});
 }
 
 if ($cgi->param("action") eq "annotate") {
